@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.2 - 2026-12-06
+
+- Migrated the audio, state, socket, and MPRIS backend from GJS to Python 3
+  with PyGObject (`python-gobject`), which ships with Omarchy 4.6 out of the
+  box (invoked with `python3 -B` to avoid triggering plugin hot-reloads).
+- Updated QML for Omarchy 4.6 / Qt 6.12 compatibility: qualified all
+  `Commons.Color.*` references, added vertical and transparent bar support in
+  `BarWidget.qml`, refreshed service injection on panel open, and enforced
+  `Text.PlainText` across panel text elements.
+- Handled failed process launches in `Service.qml` and `ui/Panel.qml` so
+  `CommandQueue` never stalls when a command process fails to start.
+
 ## 0.1.1 - 2026-09-21
 
 - Fixed first-run silence: enabling a sound or raising its volume starts

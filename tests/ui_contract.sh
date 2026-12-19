@@ -23,7 +23,16 @@ grep -q 'property var service: null' "$repo_dir/ui/Panel.qml"
 grep -q 'root.stateRecovery.canRecover' "$repo_dir/ui/Panel.qml"
 grep -q '"recover-state"' "$repo_dir/ui/Panel.qml"
 grep -q 'root.stateSaveErrorText' "$repo_dir/ui/Panel.qml"
-grep -q 'commandProcess.command = \["gjs", "-m"' "$repo_dir/ui/Panel.qml"
+grep -q 'commandProcess.command = \["python3", "-B"' "$repo_dir/ui/Panel.qml"
+grep -q 'import qs.Commons as Commons' "$repo_dir/ui/Panel.qml"
+grep -q 'import qs.Commons as Commons' "$repo_dir/BarWidget.qml"
+grep -q 'root.vertical' "$repo_dir/BarWidget.qml"
+grep -q 'root.bar.barForeground' "$repo_dir/BarWidget.qml"
+grep -q 'completeActiveCommand' "$repo_dir/ui/Panel.qml"
+if rg -n '(^|[^.\w$])Color\.(accent|urgent|foreground|background|popups|bar)\b' "$repo_dir/BarWidget.qml" "$repo_dir/Service.qml" "$repo_dir/ui/Panel.qml"; then
+  echo "QML files must qualify Commons.Color.* for Qt 6.12 compatibility." >&2
+  exit 1
+fi
 grep -q 'iconText: root.barGlyph' "$repo_dir/ui/Panel.qml"
 grep -q 'tooltipText: root.mixerState.playing ? "Pause" : "Play"' "$repo_dir/ui/Panel.qml"
 grep -q 'PanelSlider' "$repo_dir/ui/Panel.qml"

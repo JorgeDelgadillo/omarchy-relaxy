@@ -6,8 +6,8 @@ Relaxy.
 ## Project scope
 
 Relaxy is an unofficial Omarchy schema-version-1 plugin. The repository root
-contains the plugin manifest, QML entry points, GJS backend, bundled audio, and
-tests. Runtime installation belongs in:
+contains the plugin manifest, QML entry points, Python 3 + PyGObject backend,
+bundled audio, and tests. Runtime installation belongs in:
 
 ```text
 $HOME/.config/omarchy/plugins/jdelgadillo.relaxy/
@@ -39,10 +39,12 @@ reloaded with `omarchy restart shell`.
 
 ## Runtime architecture
 
-`Service.qml` owns the long-lived GJS backend process. `BarWidget.qml` loads
-`ui/Panel.qml`, which sends newline-delimited JSON commands through the local
-Unix socket. `backend/relaxy.js` owns persistent state, MPRIS, power-saver
-handling, and `AmbientMixer` from `backend/mixer.js`.
+`Service.qml` owns the long-lived Python 3 + PyGObject backend process
+(invoked with `python3 -B` so bytecode caches never write into the watched
+plugin directory). `BarWidget.qml` loads `ui/Panel.qml`, which sends
+newline-delimited JSON commands through the local Unix socket.
+`backend/relaxy.py` owns persistent state, MPRIS, power-saver handling, and
+`AmbientMixer` from `backend/mixer.py`.
 
 The mixer builds one GStreamer pipeline. File branches use `uridecodebin`,
 while pink and white noise use live `audiotestsrc`. Only unmuted sounds with a
@@ -52,32 +54,32 @@ applied after decoder preroll as well as during normal synchronization.
 ### Critical GStreamer invariant
 
 Do not call `set_state()`, `seek_simple()`, pipeline teardown, or pipeline
-rebuild directly from `AmbientMixer.handleMessage()` while handling a bus
+rebuild directly from `AmbientMixer.handle_message()` while handling a bus
 `EOS` message. With `pipewiresink`, those operations can wait for streaming
 work that is still processing the message and deadlock the backend socket.
 
-The current implementation calls `scheduleEosRecovery()`, which defers the
-operation to the GLib main loop and rebuilds `activeSpecs`. Keep the recovery
+The current implementation calls `schedule_eos_recovery()`, which defers the
+operation to the GLib main loop and rebuilds `active_specs`. Keep the recovery
 coalesced to one pending idle source, cancel it when disposing the pipeline,
-and do not substitute `lastSpecs` for `activeSpecs`.
+and do not substitute `last_specs` for `active_specs`.
 
-The same deferral applies to command handling. `persistAndSync()` must save
-state and respond first, then `scheduleSync()` applies the mixer on an idle
-source. Calling `mixer.sync()` inside `handleRequest()` can freeze the Unix
-socket while `pipewiresink` waits for GLib dispatch. One-shot `--command`
+The same deferral applies to command handling. `mutate()` / `publish_state()`
+must save state and respond first, then `schedule_sync()` applies the mixer on
+an idle source. Calling `mixer.sync()` inside `handle_request()` can freeze the
+Unix socket while `pipewiresink` waits for GLib dispatch. One-shot `--command`
 clients time out instead of waiting forever.
 
 Because the audiomixer only forwards EOS when every input has ended, finite
-files inside a mix are detected by `checkBranchEnds()`, a GLib timeout that
+files inside a mix are detected by `check_branch_ends()`, a GLib timeout that
 watches file branch positions and durations on the main loop. Do not replace it
-with pad probes: GJS callbacks are not safe to run from GStreamer streaming
-threads and crash the process. Cancel the watcher together with the recovery
-source when disposing the pipeline.
+with pad probes on GStreamer streaming threads. Cancel the watcher together
+with the recovery source when disposing the pipeline.
 
-Error recovery follows the same deferral rule: `handleMessage()` only marks the
-branch as failed and schedules `scheduleErrorRecovery()`. A failed sound stays
-out of automatic EOS recovery until an explicit user action clears it through
-`clearFailure()`, which avoids retry loops for permanently broken files.
+Error recovery follows the same deferral rule: `handle_message()` only marks
+the branch as failed and schedules `schedule_error_recovery()`. A failed sound
+stays out of automatic EOS recovery until an explicit user action clears it
+through `clear_failure()`, which avoids retry loops for permanently broken
+files.
 
 ## Validation commands
 
@@ -98,9 +100,9 @@ Individual checks are:
 ./scripts/check.sh
 ./tests/check_catalog.sh
 (cd assets && sha256sum -c SHA256SUMS)
-gjs -m tests/model.test.js
-gjs -m tests/state_recovery.test.js
-RELAXY_AUDIO_SINK=fakesink gjs -m tests/mixer.test.js
+python3 -B tests/model.test.py
+python3 -B tests/state_recovery.test.py
+RELAXY_AUDIO_SINK=fakesink python3 -B tests/mixer.test.py
 ./tests/ui_contract.sh
 node tests/command_queue.test.js
 node tests/recovery_policy.test.js
@@ -110,7 +112,7 @@ node tests/recovery_policy.test.js
 ./tests/socket_security.sh
 ```
 
-`tests/mixer.test.js` generates a short OGG file and drives recovery in a
+`tests/mixer.test.py` generates a short OGG file and drives recovery in a
 single-file topology, a file mixed with a bundled recording, and a file mixed
 with live noise. It sets `sync` on the fake sink so each phase runs in real
 time and finishes in a few seconds. `tests/integration.sh` creates a temporary

@@ -41,7 +41,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-RELAXY_AUDIO_SINK=fakesink gjs -m "$repo_dir/backend/relaxy.js" \
+RELAXY_AUDIO_SINK=fakesink python3 -B "$repo_dir/backend/relaxy.py" \
   --socket "$socket_path" \
   --state "$state_path" \
   --assets "$repo_dir/assets/sounds" \
@@ -57,7 +57,7 @@ done
 [[ "$(stat -c %a "$runtime_dir")" == "700" ]] || { echo "backend socket directory must be mode 0700" >&2; exit 1; }
 
 command_response() {
-  gjs -m "$repo_dir/backend/relaxy.js" --command "$1" --socket "$socket_path"
+  python3 -B "$repo_dir/backend/relaxy.py" --command "$1" --socket "$socket_path"
 }
 
 get_state() {
@@ -198,7 +198,7 @@ future_original='{"schemaVersion":99,"futureData":{"keep":"untouched"}}'
 printf '%s\n' "$future_original" >"$recovery_state_path"
 cp "$recovery_state_path" "$future_original_path"
 
-RELAXY_AUDIO_SINK=fakesink gjs -m "$repo_dir/backend/relaxy.js" \
+RELAXY_AUDIO_SINK=fakesink python3 -B "$repo_dir/backend/relaxy.py" \
   --socket "$recovery_socket" \
   --state "$recovery_state_path" \
   --assets "$repo_dir/assets/sounds" \
@@ -213,7 +213,7 @@ done
 recovery_status_path="${recovery_socket%.sock}.status.json"
 
 recovery_command() {
-  gjs -m "$repo_dir/backend/relaxy.js" --command "$1" --socket "$recovery_socket"
+  python3 -B "$repo_dir/backend/relaxy.py" --command "$1" --socket "$recovery_socket"
 }
 
 for _attempt in $(seq 1 50); do
