@@ -1,6 +1,6 @@
 .pragma library
 
-var version = "0.1.1";
+var version = "0.1.2";
 var license = "GPL-3.0-or-later";
 var author = "jdelgadillo";
 

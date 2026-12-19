@@ -9,19 +9,20 @@ socket.
 
 ```text
 Omarchy shell
-    ├── Service.qml ── starts/restarts ──> backend/relaxy.js (GJS)
-    │                                         ├── model.js (state)
-    │                                         ├── catalog.js (audio specs)
-    │                                         ├── mixer.js (GStreamer)
+    ├── Service.qml ── starts/restarts ──> backend/relaxy.py (Python 3 + PyGObject)
+    │                                         ├── model.py (state)
+    │                                         ├── catalog.py (audio specs)
+    │                                         ├── mixer.py (GStreamer)
     │                                         └── MPRIS D-Bus service
     └── BarWidget.qml ──> ui/Panel.qml ── JSON commands/events ──> Unix socket
 ```
 
 `Service.qml` derives all paths from the installed plugin URL and the user
-runtime/state directories. It starts GJS with module mode, forwards backend
-diagnostics to the shell log, and restarts the process after an unexpected
-exit. It marks shutdown as intentional before stopping the process so shell
-reloads do not create a restart loop.
+runtime/state directories. It starts Python 3 with `-B` (so bytecode caches are
+never written into the watched plugin folder), forwards backend diagnostics to
+the shell log, and restarts the process after an unexpected exit. It marks
+shutdown as intentional before stopping the process so shell reloads do not
+create a restart loop.
 
 `BarWidget.qml` owns the bar contract expected by Omarchy: `moduleName`,
 `open()`, `close()`, `opened`, and `closeForPopoutSwitch()`. It loads the
@@ -103,14 +104,14 @@ stored levels are not lost when a file branch links.
 The audiomixer only forwards `EOS` when every input has ended, so a finite file
 that ends while other sounds are still active would otherwise stop silently.
 The mixer therefore also watches each file branch's position and duration from
-a GLib timeout (`checkBranchEnds()`) and schedules the same recovery when a
-branch reaches its end. Pad probes are not used because GJS callbacks are not
-safe to run from streaming threads. Both the recovery idle source and the
-branch watcher are cancelled when the pipeline is disposed.
+a GLib timeout (`check_branch_ends()`) and schedules the same recovery when a
+branch reaches its end. Pad probes are not used so callbacks never run from
+GStreamer streaming threads. Both the recovery idle source and the branch
+watcher are cancelled when the pipeline is disposed.
 
 ## State model
 
-`model.js` normalizes every loaded document to schema version 1. It clamps
+`model.py` normalizes every loaded document to schema version 1. It clamps
 volumes, removes duplicate ids, guarantees a default preset, cleans names, and
 filters invalid custom sound entries. Saves use a mode-700 state directory, an
 owner-only (0600) file mode, and an atomic temporary-file rename.
@@ -131,9 +132,10 @@ sound mixer. `Raise` asks Omarchy to summon the widget when available.
 
 - Shell-facing QML is checked with the Omarchy plugin validator, a QML parser,
   and focused UI/service contract checks.
-- State transformations are covered by `tests/model.test.js`.
+- State transformations are covered by `tests/model.test.py` and
+  `tests/state_recovery.test.py`.
 - GStreamer branch creation, end-of-stream recovery, and error handling are
-  covered by `tests/mixer.test.js` with a clock-synced fake sink. The test
+  covered by `tests/mixer.test.py` with a clock-synced fake sink. The test
   generates a short OGG file, so it covers single-file mixes, a file mixed with
   a bundled recording, a file mixed with live noise, and retries after a branch
   failure without waiting for the bundled track durations.
@@ -141,4 +143,4 @@ sound mixer. `Raise` asks Omarchy to summon the widget when available.
   MPRIS controls are exercised by `tests/integration.sh`.
 - Audio binaries are verified against `assets/SHA256SUMS`, and the JSON,
   backend, and UI catalog definitions are checked for parity by
-  `tests/catalog_parity.test.js`.
+  `tests/catalog_parity.test.py`.

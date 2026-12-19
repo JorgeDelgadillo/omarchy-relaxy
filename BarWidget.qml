@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 BarWidget {
@@ -20,6 +21,7 @@ BarWidget {
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
 
   function open() {
+    root.injectPanel();
     if (panelLoader.item) panelLoader.item.open();
   }
 
@@ -39,8 +41,8 @@ BarWidget {
   readonly property bool popoutSwitchClosing: false
 
   visible: true
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  implicitWidth: root.vertical ? root.barSize : button.implicitWidth
+  implicitHeight: root.vertical ? button.implicitHeight : root.barSize
 
   Loader {
     id: panelLoader
@@ -57,6 +59,7 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
+    foreground: root.bar ? root.bar.barForeground : Commons.Color.foreground
     text: panelLoader.item ? panelLoader.item.barGlyph : "󰝚"
     slotSize: Style.bar.statusSlot
     tooltipText: panelLoader.item ? panelLoader.item.tooltipText : "Relaxy"

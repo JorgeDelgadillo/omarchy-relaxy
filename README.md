@@ -22,13 +22,13 @@ Omarchy bar widget with a persistent GStreamer mixer.
 
 ## Requirements
 
-Relaxy is designed for Omarchy 4 or newer and expects these runtime
+Relaxy is designed for Omarchy 4.5 / 4.6+ (Qt 6.12) and expects these runtime
 components, which are included by the standard Omarchy installation:
 
 - Quickshell with the Omarchy `qs.Commons` and `qs.Ui` modules.
-- GJS with GObject introspection.
+- Python 3 with PyGObject (`python-gobject`).
 - GStreamer with `audiomixer`, `uridecodebin`, `audiotestsrc`, and the normal
-  audio output plugins.
+  audio output plugins (`pipewiresink` / `alsasink`).
 - A user session D-Bus for MPRIS integration.
 
 ## Installation
@@ -127,11 +127,20 @@ All source code, comments, tests, and documentation in this repository are in
 English. Run the fast checks from the repository root:
 
 ```bash
+./scripts/test.sh
+```
+
+Or run the individual fast checks from the repository root:
+
+```bash
 ./scripts/check.sh
 ./tests/check_catalog.sh
 (cd assets && sha256sum -c SHA256SUMS)
-gjs -m tests/model.test.js
-RELAXY_AUDIO_SINK=fakesink gjs -m tests/mixer.test.js
+python3 -B tests/model.test.py
+python3 -B tests/state_recovery.test.py
+RELAXY_AUDIO_SINK=fakesink python3 -B tests/mixer.test.py
+node tests/command_queue.test.js
+node tests/recovery_policy.test.js
 ./tests/ui_contract.sh
 ./tests/service_contract.sh
 ```

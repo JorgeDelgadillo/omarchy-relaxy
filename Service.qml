@@ -8,6 +8,7 @@ Item {
 
   property var shell: null
   property bool stopping: false
+  property bool exitHandled: false
   property var recoveryPolicy: RecoveryPolicy.create()
   property string recoveryState: "connecting"
   property int retryAttempt: 0
@@ -32,7 +33,7 @@ Item {
   function markBackendReady(contents) {
     if (root.stopping || !backend.running) return;
     try {
-      var parsed = JSON.parse(contents);
+      const parsed = JSON.parse(contents);
       if (!parsed || typeof parsed.pid !== "number" || parsed.pid <= 0) return;
     } catch (error) {
       return;
@@ -49,7 +50,7 @@ Item {
     if (root.stopping) return;
     stableTimer.stop();
     root.lastExitReason = "Backend exited with code " + exitCode + " (" + exitStatus + ").";
-    var decision = root.recoveryPolicy.failure();
+    const decision = root.recoveryPolicy.failure();
     root.retryAttempt = decision.attempt;
     root.retryDelayMs = decision.delayMs;
     root.recoveryState = decision.state;
@@ -62,7 +63,7 @@ Item {
 
   function retryBackend() {
     if (root.stopping || backend.running || root.recoveryState !== "unavailable") return false;
-    var decision = root.recoveryPolicy.manualRetry();
+    const decision = root.recoveryPolicy.manualRetry();
     root.retryAttempt = decision.attempt;
     root.retryDelayMs = decision.delayMs;
     root.lastExitReason = "";
@@ -75,9 +76,9 @@ Item {
   Process {
     id: backend
     command: [
-      "gjs",
-      "-m",
-      root.pluginDirectory + "/backend/relaxy.js",
+      "python3",
+      "-B",
+      root.pluginDirectory + "/backend/relaxy.py",
       "--socket", root.socketPath,
       "--state", root.statePath,
       "--assets", root.pluginDirectory + "/assets/sounds",
@@ -86,8 +87,12 @@ Item {
 
     onRunningChanged: {
       if (running && !root.stopping) {
+        root.exitHandled = false;
         root.recoveryState = "connecting";
         backendStatusFile.reload();
+      } else if (!running && !root.stopping && !root.exitHandled && root.recoveryState === "connecting") {
+        root.exitHandled = true;
+        root.handleBackendExit(-1, "spawn-failed");
       }
     }
 
@@ -98,6 +103,7 @@ Item {
     }
 
     onExited: function(exitCode, exitStatus) {
+      root.exitHandled = true;
       root.handleBackendExit(exitCode, exitStatus);
     }
   }
@@ -117,6 +123,7 @@ Item {
     repeat: false
     onTriggered: {
       if (!root.stopping && !backend.running) {
+        root.exitHandled = false;
         root.recoveryState = "connecting";
         backend.running = true;
       }

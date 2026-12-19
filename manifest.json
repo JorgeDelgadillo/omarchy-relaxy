@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "jdelgadillo.relaxy",
   "name": "Relaxy",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "jdelgadillo",
   "license": "GPL-3.0-or-later",
   "description": "Mix Blanket-style ambient sounds from the Omarchy bar: nature, travel, interiors, noise, presets, custom files, and MPRIS controls.",

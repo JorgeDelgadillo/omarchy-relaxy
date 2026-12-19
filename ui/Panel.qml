@@ -4,6 +4,7 @@ import QtQuick.Dialogs
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Catalog.js" as Catalog
 import "CommandQueue.js" as CommandQueue
@@ -22,6 +23,7 @@ Item {
   property var commandQueue: null
   property var activeRequest: null
   property var activeResponse: null
+  property bool commandExitHandled: false
   property var editorSubmission: CommandQueue.createEditorSubmission()
   property string editorRequestId: ""
   property string editorErrorText: ""
@@ -35,8 +37,10 @@ Item {
   property var stateSaveError: null
   property bool stateReadErrorLogged: false
 
+  readonly property color panelForeground: Commons.Color.popups.text
+  readonly property string panelFontFamily: root.bar && root.bar.fontFamily ? root.bar.fontFamily : Style.font.family
   readonly property string pluginDirectory: localPath(Qt.resolvedUrl(".."))
-  readonly property string backendPath: pluginDirectory + "/backend/relaxy.js"
+  readonly property string backendPath: pluginDirectory + "/backend/relaxy.py"
   readonly property string stateDirectory: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
   readonly property string statePath: stateDirectory + "/relaxy/state.json"
   // Mirrors the backend socket fallback: $XDG_RUNTIME_DIR when set, otherwise
@@ -50,7 +54,7 @@ Item {
   readonly property string tooltipText: "Relaxy · " + (root.mixerState.playing ? "Playing" : "Paused")
   readonly property string errorText: {
     if (!root.lastError) return "";
-    var prefix = root.lastError.soundId ? root.soundTitle(root.lastError.soundId) + ": " : "";
+    const prefix = root.lastError.soundId ? root.soundTitle(root.lastError.soundId) + ": " : "";
     return "⚠ " + prefix + root.lastError.message;
   }
   readonly property string recoveryText: {
@@ -75,14 +79,14 @@ Item {
     ? "Saved settings were not changed: " + String(root.stateSaveError.message) : "";
 
   function soundTitle(soundId) {
-    for (var groupIndex = 0; groupIndex < Catalog.groups.length; groupIndex += 1) {
-      var sounds = Catalog.groups[groupIndex].sounds;
-      for (var soundIndex = 0; soundIndex < sounds.length; soundIndex += 1) {
+    for (let groupIndex = 0; groupIndex < Catalog.groups.length; groupIndex += 1) {
+      const sounds = Catalog.groups[groupIndex].sounds;
+      for (let soundIndex = 0; soundIndex < sounds.length; soundIndex += 1) {
         if (sounds[soundIndex].id === soundId) return sounds[soundIndex].title;
       }
     }
-    var customSounds = root.mixerState.customSounds || [];
-    for (var customIndex = 0; customIndex < customSounds.length; customIndex += 1) {
+    const customSounds = root.mixerState.customSounds || [];
+    for (let customIndex = 0; customIndex < customSounds.length; customIndex += 1) {
       if (customSounds[customIndex].id === soundId) return customSounds[customIndex].name;
     }
     return soundId;
@@ -120,12 +124,31 @@ Item {
   function startCommand(request) {
     root.activeRequest = request;
     root.activeResponse = null;
-    commandProcess.command = ["gjs", "-m", root.backendPath, "--command", JSON.stringify(request), "--socket", root.socketPath];
+    root.commandExitHandled = false;
+    commandProcess.command = ["python3", "-B", root.backendPath, "--command", JSON.stringify(request), "--socket", root.socketPath];
     commandProcess.running = true;
   }
 
+  function completeActiveCommand(exitCode) {
+    let response = root.activeResponse;
+    const request = root.activeRequest;
+    root.activeRequest = null;
+    root.activeResponse = null;
+    if (request) {
+      const failure = CommandQueue.failureMessage(response, exitCode, request.id);
+      if (failure) response = {
+        id: request.id,
+        ok: false,
+        error: failure,
+        state: response && response.state ? response.state : null,
+      };
+      if (root.commandQueue) root.commandQueue.complete(request.id, response);
+    }
+    stateFile.reload();
+  }
+
   function finishCommand(request, response) {
-    var failure = CommandQueue.failureMessage(response, 0, request.id);
+    const failure = CommandQueue.failureMessage(response, 0, request.id);
     if (response && response.state) {
       root.mixerState = response.state;
       root.reconcilePendingVolumes();
@@ -150,10 +173,10 @@ Item {
       if (request.volumeTarget === "master" && root.pendingMasterVolume && root.pendingMasterVolume.requestId === request.id) {
         root.pendingMasterVolume = null;
       } else if (request.volumeTarget.indexOf("sound:") === 0) {
-        var soundId = request.volumeTarget.slice("sound:".length);
-        var pending = root.pendingVolumes[soundId];
+        const soundId = request.volumeTarget.slice("sound:".length);
+        const pending = root.pendingVolumes[soundId];
         if (pending && pending.requestId === request.id) {
-          var remaining = Object.assign({}, root.pendingVolumes);
+          const remaining = Object.assign({}, root.pendingVolumes);
           delete remaining[soundId];
           root.pendingVolumes = remaining;
         }
@@ -168,13 +191,13 @@ Item {
   }
 
   function setMasterVolumeFromSlider(next) {
-    var requestId = root.sendAction("set-master-volume", { volume: next }, { volumeTarget: "master" });
+    const requestId = root.sendAction("set-master-volume", { volume: next }, { volumeTarget: "master" });
     root.pendingMasterVolume = { value: Number(next), requestId: requestId };
   }
 
   function setSoundVolumeFromSlider(soundId, next) {
-    var nextPending = Object.assign({}, root.pendingVolumes);
-    var requestId = root.sendAction("set-sound-volume", { soundId: soundId, volume: next }, { volumeTarget: "sound:" + soundId });
+    const nextPending = Object.assign({}, root.pendingVolumes);
+    const requestId = root.sendAction("set-sound-volume", { soundId: soundId, volume: next }, { volumeTarget: "sound:" + soundId });
     nextPending[soundId] = { value: Number(next), requestId: requestId };
     root.pendingVolumes = nextPending;
   }
@@ -189,8 +212,8 @@ Item {
       root.pendingMasterVolume = null;
     }
 
-    var remaining = {};
-    for (var soundId in root.pendingVolumes) {
+    const remaining = {};
+    for (const soundId in root.pendingVolumes) {
       if (Math.abs(Catalog.volume(root.mixerState, soundId) - Number(root.pendingVolumes[soundId].value)) >= 0.001) {
         remaining[soundId] = root.pendingVolumes[soundId];
       }
@@ -200,7 +223,7 @@ Item {
 
   function reloadState() {
     try {
-      var parsed = JSON.parse(stateFile.text());
+      const parsed = JSON.parse(stateFile.text());
       if (parsed && parsed.schemaVersion === 1) {
         root.stateReadErrorLogged = false;
         root.mixerState = parsed;
@@ -217,7 +240,7 @@ Item {
 
   function reloadStatus() {
     try {
-      var parsed = JSON.parse(statusFile.text());
+      const parsed = JSON.parse(statusFile.text());
       root.lastError = parsed && parsed.lastError ? parsed.lastError : null;
       root.stateRecovery = parsed && parsed.stateRecovery ? parsed.stateRecovery : null;
       root.stateSaveError = parsed && parsed.stateSaveError ? parsed.stateSaveError : null;
@@ -258,11 +281,11 @@ Item {
 
   function submitEditor() {
     if (root.editorSubmission.isPending()) return;
-    var name = editorField.text.trim();
+    const name = editorField.text.trim();
     if (!name) return;
     root.editorErrorText = "";
     root.commandError = null;
-    var requestId;
+    let requestId;
     if (root.editorMode === "rename") {
       requestId = root.sendAction("rename-preset", { presetId: root.editorId, name: name });
     } else if (root.editorMode === "rename-custom") {
@@ -310,25 +333,21 @@ Item {
 
   Process {
     id: commandProcess
-    onExited: function(exitCode) {
-      var response = root.activeResponse;
-      var request = root.activeRequest;
-      if (request) {
-        var failure = CommandQueue.failureMessage(response, exitCode, request.id);
-        if (failure) response = {
-          id: request.id,
-          ok: false,
-          error: failure,
-          state: response && response.state ? response.state : null,
-        };
-        if (root.commandQueue) root.commandQueue.complete(request.id, response);
+    onRunningChanged: {
+      if (!running && root.activeRequest && !root.commandExitHandled) {
+        root.commandExitHandled = true;
+        root.completeActiveCommand(-1);
       }
-      stateFile.reload();
+    }
+    onExited: function(exitCode) {
+      if (root.commandExitHandled) return;
+      root.commandExitHandled = true;
+      root.completeActiveCommand(exitCode);
     }
     stdout: SplitParser {
       onRead: function(line) {
         try {
-          var response = JSON.parse(line);
+          const response = JSON.parse(line);
           if (root.activeRequest && response && response.id === root.activeRequest.id) {
             root.activeResponse = response;
           }
@@ -352,9 +371,10 @@ Item {
       spacing: Style.space(8)
 
       Text {
+        textFormat: Text.PlainText
         text: "Name"
-        color: root.bar ? root.bar.foreground : "white"
-        font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+        color: root.panelForeground
+        font.family: root.panelFontFamily
         font.pixelSize: Style.font.caption
       }
 
@@ -362,8 +382,8 @@ Item {
         id: editorField
         width: parent.width
         enabled: !root.editorSubmission.isPending()
-        foreground: root.bar ? root.bar.foreground : "white"
-        accent: Color.accent
+        foreground: root.panelForeground
+        accent: Commons.Color.accent
         onTextChanged: root.editorSubmission.setDraft(text)
         onAccepted: root.submitEditor()
       }
@@ -373,8 +393,8 @@ Item {
         visible: root.editorErrorText.length > 0
         text: root.editorErrorText
         textFormat: Text.PlainText
-        color: Color.urgent
-        font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+        color: Commons.Color.urgent
+        font.family: root.panelFontFamily
         font.pixelSize: Style.font.body
         wrapMode: Text.WordWrap
       }
@@ -385,14 +405,14 @@ Item {
 
         Button {
           text: "Cancel"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           enabled: !root.editorSubmission.isPending()
           onClicked: editorDialog.close()
         }
 
         Button {
           text: root.editorSubmission.isPending() ? "Saving…" : "Save"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           enabled: !root.editorSubmission.isPending() && editorField.text.trim().length > 0
           onClicked: root.submitEditor()
         }
@@ -413,9 +433,10 @@ Item {
 
     contentItem: Text {
       id: confirmMessage
+      textFormat: Text.PlainText
       width: parent.width
-      color: root.bar ? root.bar.foreground : "white"
-      font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+      color: root.panelForeground
+      font.family: root.panelFontFamily
       font.pixelSize: Style.font.body
       wrapMode: Text.WordWrap
     }
@@ -428,9 +449,9 @@ Item {
     nameFilters: ["Audio files (*.ogg *.oga *.wav *.mp3 *.flac *.m4a)", "All files (*)"]
 
     onAccepted: {
-      var path = root.localPath(selectedFile);
-      var parts = path.split("/");
-      var name = parts.length > 0 ? parts[parts.length - 1] : "Custom Sound";
+      const path = root.localPath(selectedFile);
+      const parts = path.split("/");
+      const name = parts.length > 0 ? parts[parts.length - 1] : "Custom Sound";
       root.sendAction("add-custom-sound", { path: path, name: name.replace(/\.[^.]+$/, "") });
     }
   }
@@ -477,37 +498,41 @@ Item {
       spacing: Style.space(8)
 
       Text {
+        textFormat: Text.PlainText
         width: parent.width
         text: "Relaxy " + Catalog.version
-        color: root.bar ? root.bar.foreground : "white"
-        font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+        color: root.panelForeground
+        font.family: root.panelFontFamily
         font.pixelSize: Style.font.subtitle
         font.bold: true
       }
 
       Text {
+        textFormat: Text.PlainText
         width: parent.width
         text: "An unofficial Omarchy plugin for mixing ambient sounds. Inspired by Blanket."
-        color: root.bar ? root.bar.foreground : "white"
-        font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+        color: root.panelForeground
+        font.family: root.panelFontFamily
         font.pixelSize: Style.font.body
         wrapMode: Text.WordWrap
       }
 
       Text {
+        textFormat: Text.PlainText
         width: parent.width
         text: "License " + Catalog.license + " · Author " + Catalog.author
-        color: root.bar ? root.bar.foreground : "white"
-        font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+        color: root.panelForeground
+        font.family: root.panelFontFamily
         font.pixelSize: Style.font.body
         wrapMode: Text.WordWrap
       }
 
       Text {
+        textFormat: Text.PlainText
         width: parent.width
         text: "The bundled recordings keep their original authors, editors, and licenses. Attribution is in assets/SOUNDS_LICENSES.md."
-        color: root.bar ? root.bar.foreground : "white"
-        font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+        color: root.panelForeground
+        font.family: root.panelFontFamily
         font.pixelSize: Style.font.body
         wrapMode: Text.WordWrap
       }
@@ -534,15 +559,21 @@ Item {
         spacing: Style.space(8)
 
         Text {
+          id: headerTitle
+          textFormat: Text.PlainText
           text: "Relaxy"
-          color: root.bar ? root.bar.foreground : "white"
-          font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+          color: root.panelForeground
+          font.family: root.panelFontFamily
           font.pixelSize: Style.font.subtitle
           font.bold: true
           verticalAlignment: Text.AlignVCenter
+          anchors.verticalCenter: parent.verticalCenter
         }
 
-        Item { width: Math.max(0, parent.width - 220) }
+        Item {
+          width: Math.max(0, parent.width - headerTitle.implicitWidth - presetBox.width - playPauseButton.implicitWidth - Style.space(24))
+          height: 1
+        }
 
         QQC2.ComboBox {
           id: presetBox
@@ -556,8 +587,9 @@ Item {
         }
 
         Button {
+          id: playPauseButton
           iconText: root.barGlyph
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: root.mixerState.playing ? "Pause" : "Play"
           onClicked: root.sendAction("toggle-playing", {})
         }
@@ -569,10 +601,11 @@ Item {
         visible: root.lastError !== null
 
         Text {
+          textFormat: Text.PlainText
           width: parent.width - Style.space(28)
           text: root.errorText
-          color: Color.urgent
-          font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+          color: Commons.Color.urgent
+          font.family: root.panelFontFamily
           font.pixelSize: Style.font.body
           elide: Text.ElideRight
           verticalAlignment: Text.AlignVCenter
@@ -580,7 +613,7 @@ Item {
 
         Button {
           iconText: "󰅖"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Dismiss error"
           onClicked: root.sendAction("dismiss-error", {})
         }
@@ -595,15 +628,15 @@ Item {
           width: parent.width - Style.space(28)
           text: root.commandError ? root.commandError.message : ""
           textFormat: Text.PlainText
-          color: Color.urgent
-          font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+          color: Commons.Color.urgent
+          font.family: root.panelFontFamily
           font.pixelSize: Style.font.body
           wrapMode: Text.WordWrap
         }
 
         Button {
           iconText: "󰅖"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Dismiss command error"
           onClicked: root.commandError = null
         }
@@ -618,8 +651,8 @@ Item {
           width: parent.width - (root.stateRecovery && root.stateRecovery.canRecover ? Style.space(116) : 0)
           text: root.stateRecoveryText
           textFormat: Text.PlainText
-          color: root.stateRecovery && root.stateRecovery.status === "recovered" ? Color.accent : Color.urgent
-          font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+          color: root.stateRecovery && root.stateRecovery.status === "recovered" ? Commons.Color.accent : Commons.Color.urgent
+          font.family: root.panelFontFamily
           font.pixelSize: Style.font.body
           wrapMode: Text.WordWrap
         }
@@ -627,7 +660,7 @@ Item {
         Button {
           visible: root.stateRecovery && root.stateRecovery.canRecover === true
           text: "Use defaults"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Archive the current file and use default settings"
           onClicked: root.confirm(
             "recover-state",
@@ -646,8 +679,8 @@ Item {
           width: parent.width
           text: root.stateSaveErrorText
           textFormat: Text.PlainText
-          color: Color.urgent
-          font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+          color: Commons.Color.urgent
+          font.family: root.panelFontFamily
           font.pixelSize: Style.font.body
           wrapMode: Text.WordWrap
         }
@@ -662,8 +695,8 @@ Item {
           width: parent.width - (root.service && root.service.recoveryState === "unavailable" ? Style.space(96) : 0)
           text: root.recoveryText
           textFormat: Text.PlainText
-          color: root.service && root.service.recoveryState === "unavailable" ? Color.urgent : Color.accent
-          font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+          color: root.service && root.service.recoveryState === "unavailable" ? Commons.Color.urgent : Commons.Color.accent
+          font.family: root.panelFontFamily
           font.pixelSize: Style.font.body
           wrapMode: Text.WordWrap
         }
@@ -671,7 +704,7 @@ Item {
         Button {
           visible: root.service && root.service.recoveryState === "unavailable"
           text: "Retry"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Retry the Relaxy sound backend"
           onClicked: if (root.service) root.service.retryBackend()
         }
@@ -682,13 +715,14 @@ Item {
         height: Style.space(42)
 
         Text {
+          textFormat: Text.PlainText
           anchors.left: parent.left
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           width: Style.space(136)
           text: "Master volume"
-          color: root.bar ? root.bar.foreground : "white"
-          font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+          color: root.panelForeground
+          font.family: root.panelFontFamily
           font.pixelSize: Style.font.body
           verticalAlignment: Text.AlignVCenter
         }
@@ -708,7 +742,7 @@ Item {
         }
       }
 
-      PanelSeparator { foreground: root.bar ? root.bar.foreground : "white" }
+      PanelSeparator { foreground: root.panelForeground }
 
       Flickable {
         id: soundsScroll
@@ -732,9 +766,10 @@ Item {
               visible: !root.preset.hideInactive || modelData.sounds.some(function(sound) { return Catalog.isPlaying(root.mixerState, sound.id); })
 
               Text {
+                textFormat: Text.PlainText
                 text: modelData.title
-                color: Color.accent
-                font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+                color: Commons.Color.accent
+                font.family: root.panelFontFamily
                 font.pixelSize: Style.font.caption
                 font.bold: true
               }
@@ -748,27 +783,29 @@ Item {
 
                   Text {
                     id: soundIcon
+                    textFormat: Text.PlainText
                     anchors.left: parent.left
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     width: Style.space(24)
                     text: "󰝚"
-                    color: Catalog.isPlaying(root.mixerState, modelData.id) ? Color.accent : (root.bar ? root.bar.foreground : "white")
-                    font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+                    color: Catalog.isPlaying(root.mixerState, modelData.id) ? Commons.Color.accent : root.panelForeground
+                    font.family: root.panelFontFamily
                     font.pixelSize: Style.font.icon
                     verticalAlignment: Text.AlignVCenter
                   }
 
                   Text {
                     id: soundName
+                    textFormat: Text.PlainText
                     anchors.left: soundIcon.right
                     anchors.leftMargin: Style.space(8)
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     width: Style.space(104)
                     text: modelData.title
-                    color: root.bar ? root.bar.foreground : "white"
-                    font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+                    color: root.panelForeground
+                    font.family: root.panelFontFamily
                     font.pixelSize: Style.font.body
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
@@ -806,15 +843,16 @@ Item {
             visible: (root.mixerState.customSounds || []).length > 0
 
             Text {
+              textFormat: Text.PlainText
               text: "Custom sounds"
-              color: Color.accent
-              font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+              color: Commons.Color.accent
+              font.family: root.panelFontFamily
               font.pixelSize: Style.font.caption
               font.bold: true
             }
 
             Repeater {
-            model: root.mixerState.customSounds || []
+              model: root.mixerState.customSounds || []
 
               delegate: Item {
                 width: soundsColumn.width
@@ -822,27 +860,29 @@ Item {
 
                 Text {
                   id: customSoundIcon
+                  textFormat: Text.PlainText
                   anchors.left: parent.left
                   anchors.top: parent.top
                   anchors.bottom: parent.bottom
                   width: Style.space(24)
                   text: "󰝚"
-                  color: Catalog.isPlaying(root.mixerState, modelData.id) ? Color.accent : (root.bar ? root.bar.foreground : "white")
-                  font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+                  color: Catalog.isPlaying(root.mixerState, modelData.id) ? Commons.Color.accent : root.panelForeground
+                  font.family: root.panelFontFamily
                   font.pixelSize: Style.font.icon
                   verticalAlignment: Text.AlignVCenter
                 }
 
                 Text {
                   id: customSoundName
+                  textFormat: Text.PlainText
                   anchors.left: customSoundIcon.right
                   anchors.leftMargin: Style.space(8)
                   anchors.top: parent.top
                   anchors.bottom: parent.bottom
                   width: Style.space(104)
                   text: modelData.name
-                  color: root.bar ? root.bar.foreground : "white"
-                  font.family: root.bar ? root.bar.fontFamily : "sans-serif"
+                  color: root.panelForeground
+                  font.family: root.panelFontFamily
                   font.pixelSize: Style.font.body
                   elide: Text.ElideRight
                   verticalAlignment: Text.AlignVCenter
@@ -856,14 +896,14 @@ Item {
 
                   Button {
                     iconText: "󰏫"
-                    foreground: root.bar ? root.bar.foreground : "white"
+                    foreground: root.panelForeground
                     tooltipText: "Rename custom sound"
                     onClicked: root.openCustomSoundEditor(modelData.id, modelData.name)
                   }
 
                   Button {
                     iconText: "󰆴"
-                    foreground: root.bar ? root.bar.foreground : "white"
+                    foreground: root.panelForeground
                     tooltipText: "Remove custom sound"
                     onClicked: root.confirm("remove-custom-sound", { soundId: modelData.id }, "Remove custom sound", "Remove '" + modelData.name + "' from Relaxy?")
                   }
@@ -903,35 +943,35 @@ Item {
 
         Button {
           iconText: "󰐕"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Add preset"
           onClicked: root.openPresetEditor("add", "", "")
         }
 
         Button {
           iconText: "󰏫"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Rename preset"
           onClicked: root.openPresetEditor("rename", root.preset.id, root.preset.name)
         }
 
         Button {
           iconText: "󰆴"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Remove preset"
           onClicked: root.confirm("remove-preset", { presetId: root.preset.id }, "Remove preset", "Remove '" + root.preset.name + "' from Relaxy?")
         }
 
         Button {
           iconText: "󰐑"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Add custom sound"
           onClicked: soundFileDialog.open()
         }
 
         Button {
           iconText: "󰆴"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Reset sound volumes"
           onClicked: {
             root.clearPendingVolumes();
@@ -941,21 +981,21 @@ Item {
 
         Button {
           iconText: "󰑐"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Close"
           onClicked: root.close()
         }
 
         Button {
           iconText: "󰒓"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "Settings"
           onClicked: settingsDialog.open()
         }
 
         Button {
           iconText: "󰋼"
-          foreground: root.bar ? root.bar.foreground : "white"
+          foreground: root.panelForeground
           tooltipText: "About Relaxy"
           onClicked: aboutDialog.open()
         }
