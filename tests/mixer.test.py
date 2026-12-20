@@ -151,8 +151,23 @@ def main():
         if mixer.pipeline is not None:
             fail("An empty mix should release the pipeline")
 
-        mixer.sync([{"id": "rain", "type": "file", "path": rain_path}], state_with({"rain": 0.2}))
+        rain = [{"id": "rain", "type": "file", "path": rain_path}]
+        playing = state_with({"rain": 0.2})
+        paused = {**playing, "playing": False}
+        mixer.sync(rain, paused)
+        if mixer.sink is not None:
+            fail("Launching paused with a saved mix opened the audio output")
+        mixer.sync(rain, playing)
         sync_sink()
+        if not wait_until(lambda: mixer.pipeline.get_state(0)[1] == Gst.State.PLAYING, 5):
+            fail("A saved mix could not start after a paused launch")
+        mixer.sync(rain, paused)
+        if mixer.sink is not None or mixer.pipeline is not None or mixer.end_watch_source:
+            fail("Pausing did not release the audio output and branch watcher")
+        mixer.sync(rain, playing)
+        sync_sink()
+        if not wait_until(lambda: mixer.pipeline.get_state(0)[1] == Gst.State.PLAYING, 5):
+            fail("Resuming the same mix did not reopen the audio output")
         if not mixer.branches.get("rain", {}).get("source"):
             fail("File branch was not attached")
         pump_loop(1)

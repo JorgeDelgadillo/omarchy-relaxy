@@ -245,7 +245,7 @@ class AmbientMixer:
             self.branches[spec["id"]] = {"id": spec["id"], "spec": spec, "volume": volume, "source": source}
         self.start_end_watch()
         self.apply_volumes()
-        self.sync_pipeline()
+        self.pipeline.set_state(Gst.State.PLAYING)
 
     def start_end_watch(self):
         if self.end_watch_source:
@@ -319,6 +319,12 @@ class AmbientMixer:
         available_ids = {spec["id"] for spec in specs}
         self.failed_sounds.intersection_update(available_ids)
 
+        # A paused pipewiresink can stall other clients on a SplitPCM output.
+        # Keep the preset in state and open the device only while playing.
+        if not self.playing:
+            self.stop()
+            return
+
         presets = state.get("presets") or []
         active_id = state.get("activePresetId")
         preset = next((item for item in presets if item.get("id") == active_id), presets[0] if presets else {})
@@ -345,16 +351,6 @@ class AmbientMixer:
                 self.on_event({"type": "error", "soundId": None, "message": self._error_message(error), "debug": ""})
         elif self.pipeline is not None:
             self.apply_volumes()
-        self.sync_pipeline()
-
-    def sync_pipeline(self):
-        if self.pipeline is None:
-            return
-        if not self.branches:
-            target = Gst.State.NULL
-        else:
-            target = Gst.State.PLAYING if self.playing else Gst.State.PAUSED
-        self.pipeline.set_state(target)
 
     def stop(self):
         self.dispose_pipeline()

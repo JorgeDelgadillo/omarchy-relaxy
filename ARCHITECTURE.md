@@ -77,8 +77,10 @@ with the corresponding GStreamer wave enum. Branches are created only for
 unmuted tracks with a positive volume, which keeps idle playback inexpensive.
 
 The master volume is applied after the mixer. Playback starts paused until the
-user enables a sound or raises its volume. Playback state then maps to pipeline
-`PLAYING` or `PAUSED`, while an empty mixer returns the pipeline to `NULL`.
+user enables a sound or raises its volume. A paused or empty mix releases
+the pipeline so a paused PipeWire stream cannot block other applications.
+Resuming rebuilds the saved mix with its current levels and restarts file
+tracks from the beginning.
 GStreamer errors are associated with their sound id and remove only the bad
 branch so another track can continue playing. The error rebuild is scheduled on
 the GLib main loop for the same reason as EOS recovery: tearing down the

@@ -100,6 +100,9 @@ Relaxy starts paused with the bundled tracks muted at zero volume. Select a
 sound row or raise its slider to enable it and start playback. A preset stores
 the active sound levels, mutes, and inactive-group preference.
 
+Pausing frees the audio output for other apps. When you press play again,
+recordings restart from the beginning with your mix and volume settings intact.
+
 The backend exposes `org.mpris.MediaPlayer2.Relaxy` on
 `/org/mpris/MediaPlayer2`. Desktop media controls can play, pause, stop, and
 change the master volume; next and previous move between presets.

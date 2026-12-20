@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Release the audio output on pause and leave it closed when starting paused.
+  This prevents a saved mix from stalling other apps on affected PipeWire
+  systems. Resuming restarts recordings at their saved levels.
+
 ## 0.1.2 - 2026-12-06
 
 - Migrated the audio, state, socket, and MPRIS backend from GJS to Python 3
