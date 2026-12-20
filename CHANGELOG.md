@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 - 2026-12-20
 
-- Release the audio output on pause and leave it closed when starting paused.
-  This prevents a saved mix from stalling other apps on affected PipeWire
-  systems. Resuming restarts recordings at their saved levels.
+- Relaxy now releases the audio output when paused and leaves it closed
+  when starting paused. This prevents a saved mix from stalling other apps
+  on affected PipeWire systems. Resuming restarts recordings from the
+  beginning at their saved levels.
 
 ## 0.1.2 - 2026-12-06
 
